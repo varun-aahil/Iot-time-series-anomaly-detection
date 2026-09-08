@@ -1,1 +1,1 @@
-# Iot-time-series-anomoly-detection
+# Iot-time-series-anomaly-detection
