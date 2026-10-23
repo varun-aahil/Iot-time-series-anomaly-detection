@@ -1,0 +1,178 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-normal: var(--normal);
+  --color-normal-foreground: var(--normal-foreground);
+  --color-anomaly: var(--anomaly);
+  --color-anomaly-foreground: var(--anomaly-foreground);
+  --color-anomaly-soft: var(--anomaly-soft);
+  --color-warning: var(--warning);
+  --color-warmup: var(--warmup);
+  --color-warmup-foreground: var(--warmup-foreground);
+  --color-thr-dynamic: var(--thr-dynamic);
+  --color-thr-static: var(--thr-static);
+  --color-surface: var(--surface);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+:root {
+  --radius: 0.375rem;
+  --background: oklch(0.975 0.004 230);
+  --surface: oklch(0.945 0.006 230);
+  --foreground: oklch(0.2 0.02 240);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.02 240);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.02 240);
+  --primary: oklch(0.42 0.09 215);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.93 0.008 230);
+  --secondary-foreground: oklch(0.25 0.02 240);
+  --muted: oklch(0.94 0.006 230);
+  --muted-foreground: oklch(0.42 0.02 240);
+  --accent: oklch(0.92 0.015 215);
+  --accent-foreground: oklch(0.25 0.03 240);
+  --destructive: oklch(0.52 0.2 25);
+  --destructive-foreground: oklch(0.99 0 0);
+  --border: oklch(0.87 0.01 235);
+  --input: oklch(0.85 0.01 235);
+  --ring: oklch(0.42 0.09 215);
+  --normal: oklch(0.52 0.1 175);
+  --normal-foreground: oklch(0.99 0 0);
+  --anomaly: oklch(0.52 0.2 25);
+  --anomaly-foreground: oklch(0.99 0 0);
+  --anomaly-soft: oklch(0.95 0.035 25);
+  --warning: oklch(0.55 0.13 70);
+  --warmup: oklch(0.55 0.01 240);
+  --warmup-foreground: oklch(0.99 0 0);
+  --thr-dynamic: oklch(0.62 0.15 70);
+  --thr-static: oklch(0.5 0.15 255);
+  --chart-1: oklch(0.52 0.1 175);
+  --chart-2: oklch(0.5 0.15 255);
+  --chart-3: oklch(0.62 0.15 70);
+  --chart-4: oklch(0.52 0.2 25);
+  --chart-5: oklch(0.45 0.02 240);
+  --sidebar: oklch(0.975 0.004 230);
+  --sidebar-foreground: oklch(0.2 0.02 240);
+  --sidebar-primary: oklch(0.42 0.09 215);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.92 0.015 215);
+  --sidebar-accent-foreground: oklch(0.25 0.03 240);
+  --sidebar-border: oklch(0.87 0.01 235);
+  --sidebar-ring: oklch(0.42 0.09 215);
+}
+
+.dark {
+  --background: oklch(0.17 0.012 240);
+  --surface: oklch(0.2 0.013 240);
+  --foreground: oklch(0.94 0.005 230);
+  --card: oklch(0.215 0.014 240);
+  --card-foreground: oklch(0.94 0.005 230);
+  --popover: oklch(0.23 0.014 240);
+  --popover-foreground: oklch(0.94 0.005 230);
+  --primary: oklch(0.78 0.1 200);
+  --primary-foreground: oklch(0.18 0.02 240);
+  --secondary: oklch(0.27 0.014 240);
+  --secondary-foreground: oklch(0.94 0.005 230);
+  --muted: oklch(0.26 0.012 240);
+  --muted-foreground: oklch(0.76 0.012 235);
+  --accent: oklch(0.3 0.03 215);
+  --accent-foreground: oklch(0.94 0.005 230);
+  --destructive: oklch(0.68 0.18 25);
+  --destructive-foreground: oklch(0.15 0.01 240);
+  --border: oklch(0.32 0.014 240);
+  --input: oklch(0.36 0.014 240);
+  --ring: oklch(0.78 0.1 200);
+  --normal: oklch(0.76 0.12 175);
+  --normal-foreground: oklch(0.15 0.02 240);
+  --anomaly: oklch(0.7 0.18 25);
+  --anomaly-foreground: oklch(0.15 0.01 240);
+  --anomaly-soft: oklch(0.3 0.06 25);
+  --warning: oklch(0.8 0.14 80);
+  --warmup: oklch(0.65 0.01 240);
+  --warmup-foreground: oklch(0.15 0.01 240);
+  --thr-dynamic: oklch(0.8 0.14 75);
+  --thr-static: oklch(0.72 0.13 255);
+  --sidebar: oklch(0.2 0.013 240);
+  --sidebar-foreground: oklch(0.94 0.005 230);
+  --sidebar-primary: oklch(0.78 0.1 200);
+  --sidebar-primary-foreground: oklch(0.18 0.02 240);
+  --sidebar-accent: oklch(0.3 0.03 215);
+  --sidebar-accent-foreground: oklch(0.94 0.005 230);
+  --sidebar-border: oklch(0.32 0.014 240);
+  --sidebar-ring: oklch(0.78 0.1 200);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+@utility panel {
+  background-color: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+@utility eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+
+@utility tap {
+  min-height: 44px;
+  min-width: 44px;
+}
