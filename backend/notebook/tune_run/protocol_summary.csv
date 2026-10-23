@@ -1,0 +1,5 @@
+scores from,"strict, best threshold","point-adjusted, best threshold","pooled point-adjusted, best threshold","strict, deployable threshold","point-adjusted, deployable threshold"
+random scores,0.0802,0.7864,0.8721,,
+"z-score, no model",0.5075,0.8495,0.883,,
+v4 model,0.4782,0.7109,0.7425,0.1852,0.2591
+tuned model,0.5357,0.832,0.8676,0.2529,0.4044

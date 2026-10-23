@@ -1,0 +1,39 @@
+{
+  "id": "t033",
+  "cfg": {
+    "clip_margin": 1.0,
+    "tail": 1,
+    "normalize": true,
+    "topk": 3
+  },
+  "alpha": 0.1,
+  "rule": {
+    "kind": "static_k",
+    "value": 5.0,
+    "clip_history": false,
+    "min_run": 1,
+    "hold": 0,
+    "window": 150
+  },
+  "rule_name": "static k=5",
+  "tune_ap": 0.5014097235306787,
+  "tune_f1": 0.34238475386639305,
+  "tune_pa_f1": 0.5333969522622473,
+  "hold_ap": 0.4976914606854317,
+  "hold_f1": 0.21709853659372197,
+  "hold_pa_f1": 0.35275019090958754,
+  "hold_prec": 0.20157988878902428,
+  "hold_rec": 0.6987815892824802,
+  "params": {
+    "seq_len": 30,
+    "hidden": 32,
+    "layers": 1,
+    "bidirectional": true,
+    "latent_frac": 1.0,
+    "dropout": 0.1,
+    "batch": 64,
+    "weight_decay": 0.0,
+    "noise": 0.02,
+    "lr": 0.000578
+  }
+}
