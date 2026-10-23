@@ -1,0 +1,35 @@
+# Environments
+.venv/
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node & Frontend
+node_modules/
+.output/
+.nitro/
+dist/
+dist-ssr/
+.tanstack/**
+.vinxi/
+*.log
+
+# Database & Runtime Data
+backend/data/
+*.db
+
+# Archives & Scripts
+_archive_*/
+*.ps1
+
+# OS and Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
