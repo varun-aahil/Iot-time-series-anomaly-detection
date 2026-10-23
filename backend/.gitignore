@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+data/
+.pytest_cache/
+# training outputs, large and re-creatable
+notebook/smd_cache/
+notebook/tune_quick/
+notebook/tune_run/models/
