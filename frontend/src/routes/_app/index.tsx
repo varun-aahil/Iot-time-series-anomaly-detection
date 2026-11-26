@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { LoaderCircle, Play, Square } from "lucide-react";
-import { api, USE_MOCK, type ModelType } from "@/api";
+import { toast } from "sonner";
+import { api, ApiError, USE_MOCK, type ModelType } from "@/api";
 import { Card, MachineSelect, ModelSelect, Segmented, StatusBadge, type MachineStatus } from "@/components/monitor/bits";
 import { ModelInfo } from "@/components/monitor/ModelInfo";
 import { Workspace } from "@/components/monitor/Workspace";
@@ -100,56 +101,77 @@ function LiveMonitor() {
     const hasSavedAnomaly = anomalyIndex >= from && anomalyIndex < to;
     const runId = ++replayRunId.current;
     const chunkSize = 10;
-    const tickMs = 500;
+    const tickMs = 1000;
     const rowStepMs = tickMs / chunkSize;
+    const maxRetries = 5;
+    const activeMessage = hasSavedAnomaly
+      ? `Streaming ${sample.length} stored rows on a loop around a previously flagged point. Click Stop replay to end.`
+      : `Streaming the latest ${sample.length} stored rows on a loop; this section has no saved anomaly.`;
+    const sleepInterruptible = (ms: number) =>
+      new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (replayWake.current === finish) replayWake.current = null;
+          resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        replayWake.current = finish;
+      });
     let cursor = 0;
     let sentCount = 0;
     let alertCount = 0;
     let prevLastTs = 0;
+    let retries = 0;
     replaying.current = true;
     setLive(true);
     setPreset("15m");
-    setReplay({ active: true, sent: 0, alerts: 0, message: hasSavedAnomaly
-      ? `Streaming ${sample.length} stored rows on a loop around a previously flagged point. Click Stop replay to end.`
-      : `Streaming the latest ${sample.length} stored rows on a loop; this section has no saved anomaly.` });
+    setReplay({ active: true, sent: 0, alerts: 0, message: activeMessage });
     try {
       while (replaying.current && replayRunId.current === runId) {
         const batch = Array.from({ length: chunkSize }, (_, i) => sample[(cursor + i) % sample.length]!);
-        cursor = (cursor + batch.length) % sample.length;
         const batchStart = Math.max(Date.now(), prevLastTs + rowStepMs);
         prevLastTs = batchStart + (batch.length - 1) * rowStepMs;
-        const response = await api.predict({
-          machine_id: machineId,
-          model_type: modelType,
-          readings: batch.map((row) => row.values),
-          timestamps: batch.map((_, i) => new Date(batchStart + i * rowStepMs).toISOString()),
-          reset: sentCount === 0,
-          persist: true,
-        });
-        if (!replaying.current || replayRunId.current !== runId) break;
-        sentCount += batch.length;
-        alertCount += response.n_anomalies;
-        setReplay((current) => ({ ...current, sent: sentCount, alerts: alertCount }));
-        if (sentCount % (chunkSize * 4) === 0) void machines.refetch();
-        await new Promise<void>((resolve) => {
-          let done = false;
-          const finish = () => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            if (replayWake.current === finish) replayWake.current = null;
-            resolve();
-          };
-          const timer = setTimeout(finish, tickMs);
-          replayWake.current = finish;
-        });
+        try {
+          const response = await api.predict({
+            machine_id: machineId,
+            model_type: modelType,
+            readings: batch.map((row) => row.values),
+            timestamps: batch.map((_, i) => new Date(batchStart + i * rowStepMs).toISOString()),
+            reset: sentCount === 0,
+            persist: true,
+          });
+          if (!replaying.current || replayRunId.current !== runId) break;
+          cursor = (cursor + batch.length) % sample.length;
+          sentCount += batch.length;
+          alertCount += response.n_anomalies;
+          if (retries > 0) {
+            retries = 0;
+            setReplay({ active: true, sent: sentCount, alerts: alertCount, message: activeMessage });
+          } else {
+            setReplay((current) => ({ ...current, sent: sentCount, alerts: alertCount }));
+          }
+          if (sentCount % (chunkSize * 4) === 0) void machines.refetch();
+          await sleepInterruptible(tickMs);
+        } catch (err) {
+          if (!replaying.current || replayRunId.current !== runId) break;
+          const fatal = err instanceof ApiError && err.status !== null && err.status >= 400 && err.status < 500 && err.status !== 429;
+          if (fatal || retries >= maxRetries) throw err;
+          retries += 1;
+          setReplay((current) => ({ ...current, message: `Connection hiccup — retrying replay (${retries}/${maxRetries})…` }));
+          await sleepInterruptible(1000 * retries);
+        }
       }
       if (replayRunId.current === runId) {
         setReplay((current) => ({ ...current, active: false, message: `Replay stopped · ${sentCount} rows sent · ${alertCount} anomalies flagged.` }));
       }
     } catch (e) {
       if (replayRunId.current === runId) {
-        setReplay((current) => ({ ...current, active: false, message: e instanceof Error ? e.message : "Replay failed." }));
+        const msg = e instanceof Error ? e.message : "Replay failed.";
+        toast.error(msg);
+        setReplay((current) => ({ ...current, active: false, message: `Replay stopped on error: ${msg}` }));
       }
     } finally {
       if (replayRunId.current === runId) {
@@ -213,6 +235,7 @@ function LiveMonitor() {
         />
       </div>
       {machines.isError && <p role="alert" className="text-sm text-destructive">Couldn't load machines. Retrying…</p>}
+      {(replay.message || USE_MOCK) && <p role="status" className="text-sm text-muted-foreground">{USE_MOCK ? "Replay requires the real API; turn VITE_USE_MOCK off." : replay.message}</p>}
       <Workspace
         machine={machine}
         rows={rows}
@@ -247,7 +270,6 @@ function LiveMonitor() {
           </div>
         }
       />
-      {(replay.message || USE_MOCK) && <p role="status" className="text-sm text-muted-foreground">{USE_MOCK ? "Replay requires the real API; turn VITE_USE_MOCK off." : replay.message}</p>}
     </div>
   );
 }
