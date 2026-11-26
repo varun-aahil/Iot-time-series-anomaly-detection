@@ -15,6 +15,7 @@ class MachineDetector:
     def __init__(self, artifact, scorer, settings):
         cfg = artifact["config"]
         self.machine_id = artifact["machine_id"]
+        self.model_type = artifact.get("model_type", "lstm_autoencoder")
         self.seq_len = int(cfg["seq_len"])
         self.n_features = int(cfg["n_features"])
         self.alpha = float(cfg["ema_alpha"])
@@ -40,7 +41,9 @@ class MachineDetector:
         self.dyn_kind = cfg.get("dyn_kind", "std")
         self.min_run = int(cfg.get("min_run", 1))
         self.hold = int(cfg.get("hold", 0))
-        self.lock = threading.Lock()
+        # The API holds this lock across scoring, timestamp assignment, and persistence.
+        # RLock lets those operations use the public methods below without releasing it.
+        self.lock = threading.RLock()
         self._reset_state()
 
     def _reset_state(self):
@@ -56,9 +59,38 @@ class MachineDetector:
         with self.lock:
             self._reset_state()
 
+    def checkpoint(self):
+        """Capture mutable stream state so a failed write can be rolled back."""
+        with self.lock:
+            return {
+                "tail": self._tail.copy(),
+                "ema_num": self._ema.num,
+                "ema_den": self._ema.den,
+                "history": list(self._hist),
+                "debounce_run": self._debounce.run,
+                "debounce_since": self._debounce.since,
+                "rows_seen": self.rows_seen,
+                "last_ts": self.last_ts,
+            }
+
+    def restore(self, state):
+        """Restore a checkpoint after an unsuccessful request."""
+        with self.lock:
+            self._tail = state["tail"].copy()
+            self._ema = OnlineEma(self.alpha)
+            self._ema.num = state["ema_num"]
+            self._ema.den = state["ema_den"]
+            self._hist = deque(state["history"], maxlen=self.dyn_window)
+            self._debounce = Debounce(self.min_run, self.hold)
+            self._debounce.run = state["debounce_run"]
+            self._debounce.since = state["debounce_since"]
+            self.rows_seen = state["rows_seen"]
+            self.last_ts = state["last_ts"]
+
     def info(self):
         return {
             "machine_id": self.machine_id,
+            "model_type": self.model_type,
             "n_features": self.n_features,
             "seq_len": self.seq_len,
             "feature_names": self.feature_names,
@@ -68,6 +100,8 @@ class MachineDetector:
             "k": self.k,
             "dyn_window": self.dyn_window,
             "rows_seen": self.rows_seen,
+            "warmup_remaining": max(0, self.seq_len - len(self._tail)),
+            "stream_ready": len(self._tail) == self.seq_len - 1,
             "score_config": self.score_cfg.to_dict(),
         }
 
@@ -114,7 +148,8 @@ class MachineDetector:
                 outcomes.append(self._score_row(first + w, float(win_err[w]), feat_err[w], top_k))
 
         keep = self.seq_len - 1
-        self._tail = full[len(full) - keep:] if keep else full[:0]
+        # Avoid negative slice indices when len(full) < keep, which would drop earlier warmup rows.
+        self._tail = full[-keep:] if keep else full[:0]
         self.rows_seen += n
         return outcomes
 

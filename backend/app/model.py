@@ -39,7 +39,8 @@ def per_feature_errors(model, windows, tails=(None,), chunk=512, device="cpu"):
     model.eval()
     out = {t: [] for t in tails}
     for i in range(0, len(windows), chunk):
-        x = torch.as_tensor(np.ascontiguousarray(windows[i:i + chunk]), dtype=torch.float32, device=device)
+        batch = np.array(windows[i:i + chunk], dtype=np.float32, order="C", copy=True)
+        x = torch.as_tensor(batch, dtype=torch.float32, device=device)
         se = (model(x) - x) ** 2                       # (B, T, F)
         for t in tails:
             part = se if t is None else se[:, -t:, :]

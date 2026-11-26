@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Hourglass, WifiOff } from "lucide-react";
-import type { MachineInfo } from "@/api";
+import { AlertTriangle, CheckCircle2, Hourglass, Radio, WifiOff } from "lucide-react";
+import type { MachineInfo, ModelOption, ModelType } from "@/api";
 import { onConnectionChange } from "@/api/client";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
-export type MachineStatus = "normal" | "anomaly" | "warmup";
+export type MachineStatus = "normal" | "anomaly" | "warmup" | "waiting" | "missing";
 
 /** Non-interactive status pill. */
 export function StatusBadge({ status, detail, sub }: { status: MachineStatus; detail?: string | undefined; sub?: string | undefined }) {
@@ -13,6 +13,8 @@ export function StatusBadge({ status, detail, sub }: { status: MachineStatus; de
     normal: { Icon: CheckCircle2, label: "Normal", cls: "border-normal/40 bg-normal/10 text-normal" },
     anomaly: { Icon: AlertTriangle, label: "Anomaly", cls: "border-anomaly/50 bg-anomaly/10 text-anomaly" },
     warmup: { Icon: Hourglass, label: "Warming up", cls: "border-warmup/40 bg-warmup/10 text-warmup" },
+    waiting: { Icon: Radio, label: "Waiting for data", cls: "border-muted-foreground/30 bg-muted/40 text-muted-foreground" },
+    missing: { Icon: AlertTriangle, label: "No scores", cls: "border-warning/40 bg-warning/10 text-warning" },
   }[status];
   return (
     <div className="flex flex-col items-end gap-0.5" role="status" aria-live="polite">
@@ -22,6 +24,23 @@ export function StatusBadge({ status, detail, sub }: { status: MachineStatus; de
       </span>
       {sub && <span className="text-xs text-muted-foreground">{sub}</span>}
     </div>
+  );
+}
+
+export function ModelSelect({ models, value, onChange }: { models: ModelOption[]; value: ModelType; onChange: (value: ModelType) => void }) {
+  return (
+    <Select value={value} onValueChange={(next) => onChange(next as ModelType)}>
+      <SelectTrigger className="tap h-11 w-56" aria-label="Detection model">
+        <SelectValue placeholder="Select model" />
+      </SelectTrigger>
+      <SelectContent>
+        {models.map((model) => (
+          <SelectItem key={model.model_type} value={model.model_type} disabled={!model.available} className="min-h-11">
+            {model.label}{model.available ? "" : " · training needed"}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

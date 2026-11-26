@@ -44,6 +44,21 @@ def test_batch_size_does_not_change_results():
     assert np.allclose(a, b, equal_nan=True)
 
 
+def test_small_equal_chunks_finish_warmup_and_score():
+    # Chunks smaller than half of (seq_len - 1) previously stalled warmup forever.
+    x = with_spike()
+    whole = make_detector().process(x)
+    chunk_size = 5
+    chunked_det = make_detector()
+    chunked = []
+    for pos in range(0, len(x), chunk_size):
+        chunked.extend(chunked_det.process(x[pos:pos + chunk_size]))
+    assert [o["status"] for o in whole] == [o["status"] for o in chunked]
+    a = np.array([o["score"] if o["score"] is not None else np.nan for o in whole])
+    b = np.array([o["score"] if o["score"] is not None else np.nan for o in chunked])
+    assert np.allclose(a, b, equal_nan=True)
+
+
 def test_spike_is_flagged_and_blames_the_right_sensor():
     det = make_detector()
     out = det.process(with_spike())

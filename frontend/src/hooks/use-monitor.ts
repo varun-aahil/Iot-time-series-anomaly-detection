@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { api, type HistoryParams, type HistoryResponse, type HistoryRow, type Incident } from "@/api";
+import { api, type HistoryParams, type HistoryResponse, type HistoryRow, type Incident, type MachineInfo, type ModelType } from "@/api";
 
 const MACHINE_KEY = "iot-monitor-machine";
+const MODEL_KEY = "iot-monitor-model";
 const MAX_ROWS = 2000;
 
-export function useMachines() {
-  return useQuery({ queryKey: ["machines"], queryFn: api.machines, refetchInterval: 15000, retry: true, retryDelay: 3000 });
+export function useMachines(modelType: ModelType = "lstm_autoencoder") {
+  return useQuery({ queryKey: ["machines", modelType], queryFn: () => api.machines(modelType), refetchInterval: 15000, retry: true, retryDelay: 3000 });
 }
 
 export function useSelectedMachine(ids: string[] | undefined) {
@@ -26,6 +27,24 @@ export function useSelectedMachine(ids: string[] | undefined) {
   return [id, select] as const;
 }
 
+export function useSelectedModel(machineId: string | null, machine: MachineInfo | undefined) {
+  const [modelType, setModelType] = useState<ModelType>("lstm_autoencoder");
+  useEffect(() => {
+    if (!machineId || !machine?.available_models.length) return;
+    const saved = window.localStorage.getItem(`${MODEL_KEY}:${machineId}`) as ModelType | null;
+    const selected = machine.available_models.find((option) => option.model_type === saved && option.available)
+      ?? machine.available_models.find((option) => option.model_type === "lstm_autoencoder" && option.available)
+      ?? machine.available_models.find((option) => option.available);
+    if (selected) setModelType(selected.model_type);
+  }, [machineId, machine]);
+  const select = useCallback((next: ModelType) => {
+    if (!machineId || !machine?.available_models.some((option) => option.model_type === next && option.available)) return;
+    window.localStorage.setItem(`${MODEL_KEY}:${machineId}`, next);
+    setModelType(next);
+  }, [machineId, machine]);
+  return [modelType, select] as const;
+}
+
 function usePageVisible() {
   const [visible, setVisible] = useState(true);
   useEffect(() => {
@@ -36,7 +55,7 @@ function usePageVisible() {
   return visible;
 }
 
-export function useLiveHistory(machineId: string | null, live: boolean) {
+export function useLiveHistory(machineId: string | null, modelType: ModelType, live: boolean) {
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -55,14 +74,14 @@ export function useLiveHistory(machineId: string | null, live: boolean) {
     lastId.current = null;
     const load = async () => {
       try {
-        const res = await api.history({ machine_id: machineId, limit: 300 });
+      const res = await api.history({ machine_id: machineId, model_type: modelType, limit: MAX_ROWS });
         if (cancelled) return;
         lastId.current = res.last_id;
         setRows(res.readings);
         setIncidents(res.incidents);
         setStatus("ready");
         setError(null);
-        setLastUpdate(new Date());
+        setLastUpdate(res.readings.length ? new Date(res.readings[res.readings.length - 1]!.timestamp) : null);
       } catch (e) {
         if (cancelled) return;
         setStatus("error");
@@ -75,7 +94,7 @@ export function useLiveHistory(machineId: string | null, live: boolean) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [machineId]);
+  }, [machineId, modelType]);
 
   useEffect(() => {
     if (!machineId || !live || !visible || status !== "ready") return;
@@ -84,14 +103,17 @@ export function useLiveHistory(machineId: string | null, live: boolean) {
       try {
         const res = await api.history({
           machine_id: machineId,
+          model_type: modelType,
           limit: 500,
           ...(lastId.current !== null ? { after_id: lastId.current } : {}),
         });
         if (cancelled) return;
         if (res.last_id !== null) lastId.current = res.last_id;
-        if (res.readings.length) setRows((prev) => [...prev, ...res.readings].slice(-MAX_ROWS));
+        if (res.readings.length) {
+          setRows((prev) => [...prev, ...res.readings].slice(-MAX_ROWS));
+          setLastUpdate(new Date(res.readings[res.readings.length - 1]!.timestamp));
+        }
         setIncidents(res.incidents);
-        setLastUpdate(new Date());
         setError(null);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "Polling failed");
@@ -102,7 +124,7 @@ export function useLiveHistory(machineId: string | null, live: boolean) {
       cancelled = true;
       clearInterval(iv);
     };
-  }, [machineId, live, visible, status]);
+  }, [machineId, modelType, live, visible, status]);
 
   return { rows, incidents, status, error, lastUpdate };
 }

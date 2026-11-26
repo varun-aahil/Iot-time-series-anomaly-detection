@@ -24,6 +24,7 @@ def create_app(settings=None):
             db.upsert_user(settings.admin_username, hash_password(settings.admin_password), "admin")
         registry = ModelRegistry(settings)
         registry.load_all()
+        registry.restore_context(db)
         app.state.settings = settings
         app.state.db = db
         app.state.registry = registry
@@ -32,7 +33,7 @@ def create_app(settings=None):
     app = FastAPI(
         title="IoT Anomaly Monitor API",
         version="1.0.0",
-        description="LSTM autoencoder anomaly detection for multi-sensor streams.",
+        description="Streaming anomaly detection for multi-sensor machine readings.",
         lifespan=lifespan,
     )
 

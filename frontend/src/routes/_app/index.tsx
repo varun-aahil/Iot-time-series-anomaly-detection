@@ -1,13 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Play } from "lucide-react";
-import { Card, MachineSelect, Segmented, StatusBadge, type MachineStatus } from "@/components/monitor/bits";
+import { LoaderCircle, Play, Square } from "lucide-react";
+import { api, USE_MOCK, type ModelType } from "@/api";
+import { Card, MachineSelect, ModelSelect, Segmented, StatusBadge, type MachineStatus } from "@/components/monitor/bits";
 import { ModelInfo } from "@/components/monitor/ModelInfo";
 import { Workspace } from "@/components/monitor/Workspace";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAnomalyAlert } from "@/hooks/use-anomaly-alert";
-import { useLiveHistory, useMachines, useSelectedMachine } from "@/hooks/use-monitor";
+import { useLiveHistory, useMachines, useSelectedMachine, useSelectedModel } from "@/hooks/use-monitor";
 import { useNow } from "@/hooks/use-now";
 import { fmtAgo, fmtNum, fmtTime } from "@/lib/format";
 import { activeThreshold, filterByPreset, PRESET_MS, type Preset } from "@/lib/monitor";
@@ -51,15 +52,117 @@ function LiveToggle({ live, onToggle }: { live: boolean; onToggle: () => void })
 }
 
 function LiveMonitor() {
-  const machines = useMachines();
-  const ids = useMemo(() => machines.data?.map((m) => m.machine_id), [machines.data]);
+  const catalog = useMachines("lstm_autoencoder");
+  const ids = useMemo(() => catalog.data?.map((m) => m.machine_id), [catalog.data]);
   const [machineId, setMachineId] = useSelectedMachine(ids);
+  const baseMachine = catalog.data?.find((m) => m.machine_id === machineId);
+  const [modelType, setModelType] = useSelectedModel(machineId, baseMachine);
+  const machines = useMachines(modelType);
   const [live, setLive] = useState(true);
   const [preset, setPreset] = useState<Preset>("all");
-  const { rows: allRows, incidents: allIncidents, status, error, lastUpdate } = useLiveHistory(machineId, live);
-  const machine = machines.data?.find((m) => m.machine_id === machineId);
+  const { rows: allRows, incidents: allIncidents, status, error, lastUpdate } = useLiveHistory(machineId, modelType, live);
+  const machine = machines.data?.find((m) => m.machine_id === machineId) ?? baseMachine;
   const now = useNow(1000);
   const announce = useAnomalyAlert(machineId, allRows);
+  const replaying = useRef(false);
+  const replayRunId = useRef(0);
+  const replayWake = useRef<(() => void) | null>(null);
+  const [replay, setReplay] = useState<{ active: boolean; sent: number; alerts: number; message: string | null }>({
+    active: false, sent: 0, alerts: 0, message: null,
+  });
+
+  useEffect(() => () => {
+    replaying.current = false;
+    replayRunId.current += 1;
+    replayWake.current?.();
+  }, []);
+  useEffect(() => {
+    replaying.current = false;
+    replayRunId.current += 1;
+    replayWake.current?.();
+    setReplay({ active: false, sent: 0, alerts: 0, message: null });
+  }, [machineId, modelType]);
+
+  const startReplay = async () => {
+    if (!machineId || !machine || USE_MOCK || replaying.current) return;
+    const source = allRows.filter((row): row is typeof row & { values: number[] } => Array.isArray(row.values));
+    if (source.length < machine.seq_len) {
+      setReplay({ active: false, sent: 0, alerts: 0, message: `Need at least ${machine.seq_len} saved sensor rows to replay; found ${source.length}.` });
+      return;
+    }
+    let anomalyIndex = -1;
+    for (let i = source.length - 1; i >= 0; i--) {
+      if (source[i]!.is_anomaly) { anomalyIndex = i; break; }
+    }
+    const from = anomalyIndex >= 0 ? Math.max(0, anomalyIndex - 60) : Math.max(0, source.length - 180);
+    const to = anomalyIndex >= 0 ? Math.min(source.length, anomalyIndex + 61) : source.length;
+    const sample = source.slice(from, to);
+    const hasSavedAnomaly = anomalyIndex >= from && anomalyIndex < to;
+    const runId = ++replayRunId.current;
+    const chunkSize = 10;
+    const tickMs = 500;
+    const rowStepMs = tickMs / chunkSize;
+    let cursor = 0;
+    let sentCount = 0;
+    let alertCount = 0;
+    let prevLastTs = 0;
+    replaying.current = true;
+    setLive(true);
+    setPreset("15m");
+    setReplay({ active: true, sent: 0, alerts: 0, message: hasSavedAnomaly
+      ? `Streaming ${sample.length} stored rows on a loop around a previously flagged point. Click Stop replay to end.`
+      : `Streaming the latest ${sample.length} stored rows on a loop; this section has no saved anomaly.` });
+    try {
+      while (replaying.current && replayRunId.current === runId) {
+        const batch = Array.from({ length: chunkSize }, (_, i) => sample[(cursor + i) % sample.length]!);
+        cursor = (cursor + batch.length) % sample.length;
+        const batchStart = Math.max(Date.now(), prevLastTs + rowStepMs);
+        prevLastTs = batchStart + (batch.length - 1) * rowStepMs;
+        const response = await api.predict({
+          machine_id: machineId,
+          model_type: modelType,
+          readings: batch.map((row) => row.values),
+          timestamps: batch.map((_, i) => new Date(batchStart + i * rowStepMs).toISOString()),
+          reset: sentCount === 0,
+          persist: true,
+        });
+        if (!replaying.current || replayRunId.current !== runId) break;
+        sentCount += batch.length;
+        alertCount += response.n_anomalies;
+        setReplay((current) => ({ ...current, sent: sentCount, alerts: alertCount }));
+        if (sentCount % (chunkSize * 4) === 0) void machines.refetch();
+        await new Promise<void>((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (replayWake.current === finish) replayWake.current = null;
+            resolve();
+          };
+          const timer = setTimeout(finish, tickMs);
+          replayWake.current = finish;
+        });
+      }
+      if (replayRunId.current === runId) {
+        setReplay((current) => ({ ...current, active: false, message: `Replay stopped · ${sentCount} rows sent · ${alertCount} anomalies flagged.` }));
+      }
+    } catch (e) {
+      if (replayRunId.current === runId) {
+        setReplay((current) => ({ ...current, active: false, message: e instanceof Error ? e.message : "Replay failed." }));
+      }
+    } finally {
+      if (replayRunId.current === runId) {
+        replaying.current = false;
+        void machines.refetch();
+      }
+    }
+  };
+
+  const stopReplay = () => {
+    replaying.current = false;
+    replayWake.current?.();
+  };
 
   const rows = useMemo(() => filterByPreset(allRows, preset), [allRows, preset]);
   const incidents = useMemo(() => {
@@ -71,7 +174,12 @@ function LiveMonitor() {
   const scored = useMemo(() => rows.filter((r) => r.score !== null), [rows]);
   const latest = scored[scored.length - 1];
   const lastAnomaly = [...scored].reverse().find((r) => r.is_anomaly);
-  const machineStatus: MachineStatus = !scored.length ? "warmup" : scored.slice(-5).some((r) => r.is_anomaly) ? "anomaly" : "normal";
+  const newestRow = rows[rows.length - 1];
+  const machineStatus: MachineStatus = !newestRow
+    ? (machine?.rows_seen === 0 ? "waiting" : machine?.stream_ready ? "missing" : "warmup")
+    : newestRow.score === null
+      ? (machine?.stream_ready ? "missing" : "warmup")
+      : !scored.length ? "warmup" : scored.slice(-5).some((r) => r.is_anomaly) ? "anomaly" : "normal";
   const lastIncident = [...allIncidents].sort((a, b) => b.start.localeCompare(a.start))[0];
 
   const thr = activeThreshold(latest, machine);
@@ -84,13 +192,23 @@ function LiveMonitor() {
       <div aria-live="assertive" className="sr-only">{announce}</div>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-2xl font-semibold">Live Monitor</h1>
-        {machines.data && <MachineSelect machines={machines.data} value={machineId} onChange={setMachineId} />}
+        {catalog.data && <MachineSelect machines={catalog.data} value={machineId} onChange={setMachineId} />}
+        {machine && <ModelSelect models={machine.available_models} value={modelType} onChange={(value: ModelType) => setModelType(value)} />}
         <ModelInfo machine={machine} />
+        <Button variant="outline" className="h-11" disabled={replay.active || USE_MOCK || !allRows.some((row) => Array.isArray(row.values))} onClick={startReplay}>
+          {replay.active ? <LoaderCircle className="animate-spin" /> : <Play />}
+          {replay.active ? `${replay.sent} rows` : "Replay saved data"}
+        </Button>
+        {replay.active && <Button variant="outline" className="h-11" onClick={stopReplay}><Square /> Stop replay</Button>}
         <Segmented label="Time range" value={preset} onChange={setPreset} options={PRESETS} />
         <LiveToggle live={live} onToggle={() => setLive((l) => !l)} />
         <StatusBadge
           status={machineStatus}
-          detail={machineStatus === "anomaly" && lastAnomaly ? fmtAgo(Date.parse(lastAnomaly.timestamp), now) : undefined}
+          detail={machineStatus === "anomaly" && lastAnomaly
+            ? fmtAgo(Date.parse(lastAnomaly.timestamp), now)
+            : machineStatus === "waiting" ? "no sensor rows received"
+            : machineStatus === "warmup" && machine ? machine.warmup_remaining > 0 ? `${machine.warmup_remaining} rows to first score` : "waiting for sensor data"
+              : machineStatus === "missing" ? newestRow ? "rows received, but no scores saved" : "ready, waiting for sensor data" : undefined}
           sub={lastIncident ? `Last incident ${fmtAgo(Date.parse(lastIncident.end), now)}` : undefined}
         />
       </div>
@@ -129,6 +247,7 @@ function LiveMonitor() {
           </div>
         }
       />
+      {(replay.message || USE_MOCK) && <p role="status" className="text-sm text-muted-foreground">{USE_MOCK ? "Replay requires the real API; turn VITE_USE_MOCK off." : replay.message}</p>}
     </div>
   );
 }

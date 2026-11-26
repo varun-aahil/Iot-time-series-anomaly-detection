@@ -15,7 +15,9 @@ def load_env_file(path=".env"):
     p = Path(path)
     if not p.is_file():
         return
-    for line in p.read_text(encoding="utf-8").splitlines():
+    # Windows PowerShell may write a UTF-8 BOM; ignore it on read so the first
+    # setting (usually SECRET_KEY) is parsed like every other line.
+    for line in p.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -58,8 +60,10 @@ class Settings:
         if not self.secret_key:
             self.secret_key = secrets.token_urlsafe(32)
             log.warning("SECRET_KEY not set, using a random one. Logins reset on every restart.")
-        if self.admin_password == "admin123":
-            log.warning("Using the default admin password. Set ADMIN_PASSWORD before deploying.")
+        elif self.secret_key in {"change-me-to-a-long-random-string", "change-me"}:
+            log.warning("SECRET_KEY is still an example value. Set a private random key in .env.")
+        if self.admin_password in {"admin123", "change-me-too", "change-me"}:
+            log.warning("ADMIN_PASSWORD is still a demo/example value. Set a private password in .env.")
 
     @classmethod
     def from_env(cls, env_file=".env"):

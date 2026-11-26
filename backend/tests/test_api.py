@@ -104,3 +104,21 @@ def test_persist_false_keeps_history_empty(client, auth):
     client.post("/api/predict", headers=auth, json={"machine_id": "test-machine", "readings": signal(2000, 30).tolist(), "persist": False})
     h = client.get("/api/history", headers=auth, params={"machine_id": "test-machine"}).json()
     assert h["count"] == 0
+
+
+def test_small_chunk_replay_scores_after_warmup(client, auth):
+    x = signal(2000, 60, seed=6)
+    x[40:46, 2] += 3.0
+    scored_total = 0
+    for idx, lo in enumerate(range(0, len(x), 5)):
+        r = client.post(
+            "/api/predict",
+            headers=auth,
+            json={"machine_id": "test-machine", "readings": x[lo:lo + 5].tolist(), "reset": idx == 0},
+        )
+        assert r.status_code == 200
+        scored_total += r.json()["n_scored"]
+    assert scored_total == len(x) - 19
+    h = client.get("/api/history", headers=auth, params={"machine_id": "test-machine", "limit": 100}).json()
+    assert h["count"] == len(x)
+    assert all(row["score"] is not None for row in h["readings"][19:])

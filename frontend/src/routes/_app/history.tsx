@@ -1,15 +1,15 @@
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AlertTriangle, CheckCircle2, Download, Hourglass } from "lucide-react";
-import type { HistoryRow } from "@/api";
-import { Card, MachineSelect, Segmented } from "@/components/monitor/bits";
+import type { HistoryRow, ModelType } from "@/api";
+import { Card, MachineSelect, ModelSelect, Segmented } from "@/components/monitor/bits";
 import { Workspace } from "@/components/monitor/Workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { useHistorySearch, useMachines, useSelectedMachine } from "@/hooks/use-monitor";
+import { useHistorySearch, useMachines, useSelectedMachine, useSelectedModel } from "@/hooks/use-monitor";
 import { fmtNum, fmtShortClock, fmtTime, tzName } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -39,9 +39,12 @@ function statusOf(r: HistoryRow) {
 }
 
 function History() {
-  const machines = useMachines();
-  const ids = useMemo(() => machines.data?.map((m) => m.machine_id), [machines.data]);
+  const catalog = useMachines("lstm_autoencoder");
+  const ids = useMemo(() => catalog.data?.map((m) => m.machine_id), [catalog.data]);
   const [machineId, setMachineId] = useSelectedMachine(ids);
+  const baseMachine = catalog.data?.find((m) => m.machine_id === machineId);
+  const [modelType, setModelType] = useSelectedModel(machineId, baseMachine);
+  const machines = useMachines(modelType);
   const machine = machines.data?.find((m) => m.machine_id === machineId);
   const [start, setStart] = useState(() => toLocalInput(new Date(Date.now() - 6 * 3600_000)));
   const [end, setEnd] = useState(() => toLocalInput(new Date()));
@@ -51,11 +54,12 @@ function History() {
   const { data, loading, error, run } = useHistorySearch();
 
   const [preset, setPreset] = useState<HPreset | "">("");
-  const apply = (s = start, e = end) => {
+  const apply = (s = start, e = end, selectedModel: ModelType = modelType) => {
     if (!machineId) return;
     setPage(0);
     run({
       machine_id: machineId,
+      model_type: selectedModel,
       ...(s ? { start: new Date(s).toISOString() } : {}),
       ...(e ? { end: new Date(e).toISOString() } : {}),
       only_anomalies: onlyAnom, limit: Number(limit),
@@ -90,7 +94,8 @@ function History() {
       <h1 className="text-2xl font-semibold">History</h1>
       <Card>
         <div className="flex flex-wrap items-end gap-4">
-          <div className="space-y-1"><Label>Machine</Label>{machines.data && <MachineSelect machines={machines.data} value={machineId} onChange={setMachineId} />}</div>
+          <div className="space-y-1"><Label>Machine</Label>{catalog.data && <MachineSelect machines={catalog.data} value={machineId} onChange={setMachineId} />}</div>
+          {machine && <div className="space-y-1"><Label>Model</Label><ModelSelect models={machine.available_models} value={modelType} onChange={(value) => { setModelType(value); apply(start, end, value); }} /></div>}
           <div className="space-y-1"><Label htmlFor="s">Start ({tzName()})</Label><Input id="s" type="datetime-local" className="h-11" value={start} onChange={(e) => { setPreset(""); setStart(e.target.value); }} /></div>
           <div className="space-y-1"><Label htmlFor="e">End ({tzName()})</Label><Input id="e" type="datetime-local" className="h-11" value={end} onChange={(e) => { setPreset(""); setEnd(e.target.value); }} /></div>
           <div className="space-y-1">

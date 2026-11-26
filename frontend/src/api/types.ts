@@ -9,6 +9,7 @@ export type SensorContribution = {
 
 export type HistoryRow = {
   id: number;
+  model_type: ModelType;
   timestamp: string;
   values: number[] | null;
   raw_error: number | null;
@@ -39,6 +40,7 @@ export type Incident = {
 
 export type HistoryResponse = {
   machine_id: string;
+  model_type: ModelType;
   count: number;
   last_id: number | null;
   readings: HistoryRow[];
@@ -47,6 +49,8 @@ export type HistoryResponse = {
 
 export type MachineInfo = {
   machine_id: string;
+  model_type: ModelType;
+  available_models: ModelOption[];
   n_features: number;
   seq_len: number;
   feature_names: string[];
@@ -56,7 +60,33 @@ export type MachineInfo = {
   k: number;
   dyn_window: number;
   rows_seen: number;
+  warmup_remaining: number;
+  stream_ready: boolean;
   score_config?: ScoreConfig | null;
+};
+
+export type ModelType = "lstm_autoencoder" | "omnianomaly";
+export type ModelOption = { model_type: ModelType; label: string; available: boolean; reason: string | null };
+
+export type PredictRequest = {
+  machine_id: string;
+  model_type: ModelType;
+  readings: number[][];
+  timestamps?: string[];
+  reset?: boolean;
+  persist?: boolean;
+  top_k?: number;
+};
+
+export type PredictResponse = {
+  machine_id: string;
+  model_type: ModelType;
+  n_rows: number;
+  n_scored: number;
+  n_warmup: number;
+  n_anomalies: number;
+  latency_ms: number;
+  results: { status: "warming_up" | "normal" | "anomaly"; score: number | null; is_anomaly: boolean }[];
 };
 
 export type ScoreConfig = {
@@ -78,6 +108,7 @@ export type Me = { username: string; role: string };
 
 export type HistoryParams = {
   machine_id: string;
+  model_type?: ModelType;
   start?: string;
   end?: string;
   after_id?: number;

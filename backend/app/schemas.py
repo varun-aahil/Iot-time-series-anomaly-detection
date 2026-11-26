@@ -33,6 +33,7 @@ class SensorContribution(BaseModel):
 
 class PredictRequest(BaseModel):
     machine_id: str
+    model_type: Literal["lstm_autoencoder", "omnianomaly"] = "lstm_autoencoder"
     readings: list[list[float]] = Field(min_length=1)
     timestamps: Optional[list[datetime]] = None
     reset: bool = False
@@ -54,6 +55,7 @@ class RowResult(BaseModel):
 
 class PredictResponse(BaseModel):
     machine_id: str
+    model_type: Literal["lstm_autoencoder", "omnianomaly"]
     n_rows: int
     n_scored: int
     n_warmup: int
@@ -64,6 +66,7 @@ class PredictResponse(BaseModel):
 
 class HistoryRow(BaseModel):
     id: int
+    model_type: Literal["lstm_autoencoder", "omnianomaly"] = "lstm_autoencoder"
     timestamp: datetime
     values: Optional[list[float]] = None
     raw_error: Optional[float] = None
@@ -94,6 +97,7 @@ class Incident(BaseModel):
 
 class HistoryResponse(BaseModel):
     machine_id: str
+    model_type: Literal["lstm_autoencoder", "omnianomaly"]
     count: int
     last_id: Optional[int] = None
     readings: list[HistoryRow]
@@ -102,6 +106,8 @@ class HistoryResponse(BaseModel):
 
 class MachineInfo(BaseModel):
     machine_id: str
+    model_type: Literal["lstm_autoencoder", "omnianomaly"]
+    available_models: list[dict]
     n_features: int
     seq_len: int
     feature_names: list[str]
@@ -112,3 +118,5 @@ class MachineInfo(BaseModel):
     dyn_window: int
     rows_seen: int
     score_config: Optional[dict] = None
+    warmup_remaining: int = 0
+    stream_ready: bool = False

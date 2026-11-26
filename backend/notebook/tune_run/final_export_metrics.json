@@ -1,0 +1,38 @@
+{
+  "model_id": "t033",
+  "scoring_config": {
+    "clip_margin": 1.0,
+    "tail": 1,
+    "normalize": true,
+    "topk": 3
+  },
+  "threshold_rule": {
+    "kind": "static_k",
+    "value": 5.0,
+    "clip_history": false,
+    "min_run": 1,
+    "hold": 0,
+    "window": 150
+  },
+  "threshold_name": "static k=5",
+  "evaluation_scope": "20 held-out machines (groups 2 and 3)",
+  "threshold_selection_scope": "8 tuning machines (group 1)",
+  "held_out_average_precision": 0.49861563727664737,
+  "held_out_strict_f1": 0.21047625294321218,
+  "held_out_point_adjusted_f1": 0.31818353423866774,
+  "held_out_precision": 0.17315372341814897,
+  "held_out_recall": 0.7404901236875022,
+  "model_params": {
+    "seq_len": 30,
+    "hidden": 32,
+    "layers": 1,
+    "bidirectional": true,
+    "latent_frac": 1.0,
+    "dropout": 0.1,
+    "batch": 64,
+    "weight_decay": 0.0,
+    "noise": 0.02,
+    "lr": 0.000578
+  },
+  "ema_alpha": 0.1
+}

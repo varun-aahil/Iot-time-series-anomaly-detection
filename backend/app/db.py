@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS revoked_tokens (
 CREATE TABLE IF NOT EXISTS readings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     machine_id TEXT NOT NULL,
+    model_type TEXT NOT NULL DEFAULT 'lstm_autoencoder',
     ts REAL NOT NULL,
     values_json TEXT NOT NULL,
     raw_error REAL,
@@ -41,6 +42,10 @@ class Database:
         with self.conn() as c:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(SCHEMA)
+            columns = {row["name"] for row in c.execute("PRAGMA table_info(readings)")}
+            if "model_type" not in columns:
+                c.execute("ALTER TABLE readings ADD COLUMN model_type TEXT NOT NULL DEFAULT 'lstm_autoencoder'")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_readings_machine_model_id ON readings (machine_id, model_type, id)")
 
     @contextmanager
     def conn(self):
@@ -82,10 +87,11 @@ class Database:
 
     # readings
 
-    def insert_readings(self, machine_id, rows):
+    def insert_readings(self, machine_id, rows, model_type="lstm_autoencoder"):
         data = [
             (
                 machine_id,
+                model_type,
                 r["ts"],
                 json.dumps(r["values"]),
                 r["raw_error"],
@@ -99,14 +105,14 @@ class Database:
         ]
         with self.conn() as c:
             c.executemany(
-                "INSERT INTO readings (machine_id, ts, values_json, raw_error, score, thr_dynamic, "
-                "thr_static, is_anomaly, root_causes_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO readings (machine_id, model_type, ts, values_json, raw_error, score, thr_dynamic, "
+                "thr_static, is_anomaly, root_causes_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 data,
             )
 
     @staticmethod
-    def _filters(machine_id, start, end, after_id, only_anomalies):
-        where, args = ["machine_id = ?"], [machine_id]
+    def _filters(machine_id, start, end, after_id, only_anomalies, model_type="lstm_autoencoder"):
+        where, args = ["machine_id = ?", "model_type = ?"], [machine_id, model_type]
         if start is not None:
             where.append("ts >= ?")
             args.append(start)
@@ -120,9 +126,10 @@ class Database:
             where.append("is_anomaly = 1")
         return " AND ".join(where), args
 
-    def fetch_readings(self, machine_id, start=None, end=None, after_id=None, limit=500, only_anomalies=False):
+    def fetch_readings(self, machine_id, start=None, end=None, after_id=None, limit=500, only_anomalies=False,
+                       model_type="lstm_autoencoder"):
         # newest `limit` rows (oldest first), or the next `limit` rows after after_id
-        where, args = self._filters(machine_id, start, end, after_id, only_anomalies)
+        where, args = self._filters(machine_id, start, end, after_id, only_anomalies, model_type)
         order = "ASC" if after_id is not None else "DESC"
         with self.conn() as c:
             rows = c.execute(
@@ -133,8 +140,8 @@ class Database:
             out.reverse()
         return out
 
-    def fetch_incident_rows(self, machine_id, start=None, end=None, limit=20000):
-        where, args = self._filters(machine_id, start, end, None, False)
+    def fetch_incident_rows(self, machine_id, start=None, end=None, limit=20000, model_type="lstm_autoencoder"):
+        where, args = self._filters(machine_id, start, end, None, False, model_type)
         with self.conn() as c:
             rows = c.execute(
                 "SELECT id, ts, score, is_anomaly, root_causes_json FROM readings "
@@ -145,11 +152,20 @@ class Database:
         out.reverse()
         return out
 
+    def count_readings(self, machine_id, model_type="lstm_autoencoder"):
+        with self.conn() as c:
+            row = c.execute(
+                "SELECT count(*) FROM readings WHERE machine_id = ? AND model_type = ?",
+                (machine_id, model_type),
+            ).fetchone()
+        return int(row[0])
+
     @staticmethod
     def _decode(row):
         d = dict(row)
         out = {
             "id": d["id"],
+            "model_type": d.get("model_type", "lstm_autoencoder"),
             "ts": d["ts"],
             "score": d.get("score"),
             "is_anomaly": bool(d["is_anomaly"]),

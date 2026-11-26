@@ -1,6 +1,6 @@
 import { http } from "./client";
 import { mockApi } from "./mock";
-import type { HistoryParams, HistoryResponse, MachineInfo, Me, TokenResponse } from "./types";
+import type { HistoryParams, HistoryResponse, MachineInfo, Me, ModelType, PredictRequest, PredictResponse, TokenResponse } from "./types";
 
 export const USE_MOCK = import.meta.env["VITE_USE_MOCK"] === "true";
 
@@ -14,11 +14,14 @@ const realApi = {
   async me() {
     return (await http.get<Me>("/api/me")).data;
   },
-  async machines() {
-    return (await http.get<MachineInfo[]>("/api/machines")).data;
+  async machines(modelType: ModelType = "lstm_autoencoder") {
+    return (await http.get<MachineInfo[]>("/api/machines", { params: { model_type: modelType } })).data;
   },
   async history(params: HistoryParams) {
     return (await http.get<HistoryResponse>("/api/history", { params })).data;
+  },
+  async predict(body: PredictRequest) {
+    return (await http.post<PredictResponse>("/api/predict", body)).data;
   },
 };
 

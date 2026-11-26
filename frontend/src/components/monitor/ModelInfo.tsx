@@ -23,6 +23,7 @@ export function ModelInfo({ machine }: { machine: MachineInfo | undefined }) {
       </PopoverTrigger>
       <PopoverContent align="end" className="max-h-[70vh] w-80 overflow-y-auto">
         <p className="mb-2 font-semibold">How <span className="font-mono">{machine.machine_id}</span> is scored</p>
+        <Row label="Model" value={machine.model_type === "omnianomaly" ? "OmniAnomaly" : "LSTM Autoencoder"} hint="Model artifact currently serving this machine." />
         <Row label="Sensors" value={String(machine.n_features)} hint="Number of sensor channels the model reads." />
         <Row label="Window length" value={`${machine.seq_len} rows`} hint="Readings the model looks at together to judge each moment." />
         <Row label="Smoothing" value={fmtNum(machine.ema_alpha)} hint="How quickly the score reacts. Lower is smoother but slower." />

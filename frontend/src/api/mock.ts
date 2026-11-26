@@ -6,6 +6,9 @@ import {
   type Incident,
   type MachineInfo,
   type Me,
+  type ModelType,
+  type PredictRequest,
+  type PredictResponse,
   type SensorContribution,
   type TokenResponse,
 } from "./types";
@@ -45,7 +48,7 @@ function makeRow(m: MachineState, id: number, t0: number): HistoryRow {
   const ts = new Date(t0 + id * STEP_MS).toISOString();
   m.info.rows_seen = id + 1;
   if (id < WARMUP) {
-    return { id, timestamp: ts, values, raw_error: null, score: null, threshold_dynamic: null, threshold_static: null, is_anomaly: false, root_causes: null };
+    return { id, model_type: "lstm_autoencoder", timestamp: ts, values, raw_error: null, score: null, threshold_dynamic: null, threshold_static: null, is_anomaly: false, root_causes: null };
   }
   const base = 0.18 + rand(seed + 99) * 0.08;
   const raw = spike ? base * (8 + rand(seed + 7) * 6) : base;
@@ -78,7 +81,7 @@ function makeRow(m: MachineState, id: number, t0: number): HistoryRow {
       .sort((a, b) => b.ratio - a.ratio)
       .slice(0, 5);
   }
-  return { id, timestamp: ts, values, raw_error: +raw.toFixed(5), score, threshold_dynamic: thrDyn, threshold_static: thrStatic, is_anomaly, root_causes };
+  return { id, model_type: "lstm_autoencoder", timestamp: ts, values, raw_error: +raw.toFixed(5), score, threshold_dynamic: thrDyn, threshold_static: thrStatic, is_anomaly, root_causes };
 }
 
 function ensure(id: string): MachineState {
@@ -88,8 +91,13 @@ function ensure(id: string): MachineState {
   const cfg = FLEET[id]!;
   const N = cfg.n;
   const info: MachineInfo = {
-    machine_id: id, n_features: N, seq_len: 50, feature_names: Array.from({ length: N }, (_, i) => `sensor_${i}`), threshold_static: cfg.static,
-    threshold_mode: cfg.mode, ema_alpha: 0.05, k: 3, dyn_window: 200, rows_seen: 0,
+    machine_id: id, model_type: "lstm_autoencoder",
+    available_models: [
+      { model_type: "lstm_autoencoder", label: "LSTM Autoencoder", available: true, reason: null },
+      { model_type: "omnianomaly", label: "OmniAnomaly", available: false, reason: "Train and export this model for the machine first." },
+    ],
+    n_features: N, seq_len: 50, feature_names: Array.from({ length: N }, (_, i) => `sensor_${i}`), threshold_static: cfg.static,
+    threshold_mode: cfg.mode, ema_alpha: 0.05, k: 3, dyn_window: 200, rows_seen: 0, warmup_remaining: 0, stream_ready: true,
     ...(cfg.score_config ? { score_config: cfg.score_config } : {}),
   };
   const t0 = Date.now() - 400 * STEP_MS;
@@ -170,6 +178,8 @@ export const mockApi = {
   async history(p: HistoryParams): Promise<HistoryResponse> {
     if (!(p.machine_id in FLEET)) throw new ApiError("Unknown machine", 404);
     const m = ensure(p.machine_id);
+    const modelType: ModelType = p.model_type ?? "lstm_autoencoder";
+    if (modelType !== "lstm_autoencoder") throw new ApiError("OmniAnomaly is not available in mock mode", 404);
     if (p.after_id !== undefined) grow(m);
     const limit = p.limit ?? 500;
     let rows = m.rows;
@@ -181,9 +191,12 @@ export const mockApi = {
     const incidents = buildIncidents(p.after_id !== undefined ? m.rows.slice(-2000) : rows);
     const readings = p.include_values === false ? rows.map((r) => ({ ...r, values: null })) : rows;
     return delay({
-      machine_id: m.info.machine_id, count: readings.length,
+      machine_id: m.info.machine_id, model_type: modelType, count: readings.length,
       last_id: readings.length ? readings[readings.length - 1]!.id : (p.after_id ?? null),
       readings, incidents,
     });
+  },
+  async predict(_body: PredictRequest): Promise<PredictResponse> {
+    throw new ApiError("Prediction is disabled in mock mode", 501);
   },
 };
