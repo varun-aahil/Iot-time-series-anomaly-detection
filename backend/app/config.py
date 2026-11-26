@@ -28,6 +28,7 @@ def load_env_file(path=".env"):
 @dataclass
 class Settings:
     artifact_dir: Path = Path("artifacts")
+    smd_dir: Path = Path("data/ServerMachineDataset")
     db_path: str = "data/monitor.db"
     secret_key: str = ""
     jwt_algorithm: str = "HS256"
@@ -55,6 +56,7 @@ class Settings:
 
     def __post_init__(self):
         self.artifact_dir = Path(self.artifact_dir)
+        self.smd_dir = Path(self.smd_dir)
         if self.threshold_mode not in THRESHOLD_MODES:
             raise ValueError(f"THRESHOLD_MODE must be one of {THRESHOLD_MODES}")
         if not self.secret_key:
@@ -82,6 +84,7 @@ class Settings:
             return [p.strip() for p in v.split(",") if p.strip()]
 
         put("artifact_dir", "ARTIFACT_DIR", Path)
+        put("smd_dir", "SMD_DIR", Path)
         put("db_path", "DB_PATH")
         put("secret_key", "SECRET_KEY")
         put("token_ttl_minutes", "TOKEN_TTL_MINUTES", int)

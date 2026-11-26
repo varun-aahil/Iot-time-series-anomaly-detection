@@ -120,3 +120,12 @@ class MachineInfo(BaseModel):
     score_config: Optional[dict] = None
     warmup_remaining: int = 0
     stream_ready: bool = False
+
+
+class StreamSourceResponse(BaseModel):
+    machine_id: str
+    offset: int
+    next_offset: int
+    total_rows: int
+    has_more: bool
+    readings: list[list[float]]

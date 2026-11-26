@@ -117,6 +117,15 @@ export type HistoryParams = {
   include_values?: boolean;
 };
 
+export type StreamSourceResponse = {
+  machine_id: string;
+  offset: number;
+  next_offset: number;
+  total_rows: number;
+  has_more: boolean;
+  readings: number[][];
+};
+
 export class ApiError extends Error {
   status: number | null;
   constructor(message: string, status: number | null) {

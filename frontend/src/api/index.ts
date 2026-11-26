@@ -1,6 +1,16 @@
 import { http } from "./client";
 import { mockApi } from "./mock";
-import type { HistoryParams, HistoryResponse, MachineInfo, Me, ModelType, PredictRequest, PredictResponse, TokenResponse } from "./types";
+import type {
+  HistoryParams,
+  HistoryResponse,
+  MachineInfo,
+  Me,
+  ModelType,
+  PredictRequest,
+  PredictResponse,
+  StreamSourceResponse,
+  TokenResponse,
+} from "./types";
 
 export const USE_MOCK = import.meta.env["VITE_USE_MOCK"] === "true";
 
@@ -19,6 +29,13 @@ const realApi = {
   },
   async history(params: HistoryParams) {
     return (await http.get<HistoryResponse>("/api/history", { params })).data;
+  },
+  async streamSource(machineId: string, offset = 0, limit = 10) {
+    return (
+      await http.get<StreamSourceResponse>("/api/stream-source", {
+        params: { machine_id: machineId, offset, limit },
+      })
+    ).data;
   },
   async predict(body: PredictRequest) {
     return (await http.post<PredictResponse>("/api/predict", body)).data;

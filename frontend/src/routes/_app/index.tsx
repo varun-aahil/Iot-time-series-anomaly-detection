@@ -33,6 +33,26 @@ const PRESETS: { value: Preset; label: string }[] = [
   { value: "15m", label: "15 min" }, { value: "1h", label: "1 h" }, { value: "6h", label: "6 h" }, { value: "all", label: "All loaded" },
 ];
 
+const STREAM_OFFSET_PREFIX = "iot-monitor-stream-offset:";
+
+function readStreamOffset(machineId: string): number {
+  try {
+    const raw = window.localStorage.getItem(`${STREAM_OFFSET_PREFIX}${machineId}`);
+    const parsed = raw === null ? 0 : Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeStreamOffset(machineId: string, offset: number): void {
+  try {
+    window.localStorage.setItem(`${STREAM_OFFSET_PREFIX}${machineId}`, String(Math.max(0, offset)));
+  } catch {
+    // Ignore storage errors in restricted browser contexts.
+  }
+}
+
 function LiveToggle({ live, onToggle }: { live: boolean; onToggle: () => void }) {
   return (
     <TooltipProvider>
@@ -86,27 +106,12 @@ function LiveMonitor() {
 
   const startReplay = async () => {
     if (!machineId || !machine || USE_MOCK || replaying.current) return;
-    const source = allRows.filter((row): row is typeof row & { values: number[] } => Array.isArray(row.values));
-    if (source.length < machine.seq_len) {
-      setReplay({ active: false, sent: 0, alerts: 0, message: `Need at least ${machine.seq_len} saved sensor rows to replay; found ${source.length}.` });
-      return;
-    }
-    let anomalyIndex = -1;
-    for (let i = source.length - 1; i >= 0; i--) {
-      if (source[i]!.is_anomaly) { anomalyIndex = i; break; }
-    }
-    const from = anomalyIndex >= 0 ? Math.max(0, anomalyIndex - 60) : Math.max(0, source.length - 180);
-    const to = anomalyIndex >= 0 ? Math.min(source.length, anomalyIndex + 61) : source.length;
-    const sample = source.slice(from, to);
-    const hasSavedAnomaly = anomalyIndex >= from && anomalyIndex < to;
+    const fallbackRows = allRows.filter((row): row is typeof row & { values: number[] } => Array.isArray(row.values));
     const runId = ++replayRunId.current;
     const chunkSize = 10;
     const tickMs = 1000;
     const rowStepMs = tickMs / chunkSize;
     const maxRetries = 5;
-    const activeMessage = hasSavedAnomaly
-      ? `Streaming ${sample.length} stored rows on a loop around a previously flagged point. Click Stop replay to end.`
-      : `Streaming the latest ${sample.length} stored rows on a loop; this section has no saved anomaly.`;
     const sleepInterruptible = (ms: number) =>
       new Promise<void>((resolve) => {
         let done = false;
@@ -120,58 +125,117 @@ function LiveMonitor() {
         const timer = setTimeout(finish, ms);
         replayWake.current = finish;
       });
-    let cursor = 0;
+    let offset = readStreamOffset(machineId);
+    let useDatasetStream = true;
+    let fallbackCursor = 0;
     let sentCount = 0;
     let alertCount = 0;
     let prevLastTs = 0;
     let retries = 0;
+    let finished = false;
+    let finishMessage: string | null = null;
     replaying.current = true;
     setLive(true);
     setPreset("15m");
-    setReplay({ active: true, sent: 0, alerts: 0, message: activeMessage });
+    setReplay({ active: true, sent: 0, alerts: 0, message: `Starting sequential stream for ${machineId}…` });
     try {
       while (replaying.current && replayRunId.current === runId) {
-        const batch = Array.from({ length: chunkSize }, (_, i) => sample[(cursor + i) % sample.length]!);
-        const batchStart = Math.max(Date.now(), prevLastTs + rowStepMs);
-        prevLastTs = batchStart + (batch.length - 1) * rowStepMs;
         try {
+          let batchValues: number[][];
+          let activeMessage: string;
+          let reachedEnd = false;
+          let nextDatasetOffset: number | null = null;
+
+          if (useDatasetStream) {
+            try {
+              let page = await api.streamSource(machineId, offset, chunkSize);
+              if (!replaying.current || replayRunId.current !== runId) break;
+              if (sentCount === 0 && page.readings.length === 0 && page.total_rows > 0) {
+                offset = 0;
+                writeStreamOffset(machineId, 0);
+                page = await api.streamSource(machineId, 0, chunkSize);
+                if (!replaying.current || replayRunId.current !== runId) break;
+              }
+              if (page.readings.length === 0) {
+                finished = true;
+                finishMessage = `No dataset rows available for ${machineId}.`;
+                break;
+              }
+              batchValues = page.readings;
+              reachedEnd = !page.has_more;
+              nextDatasetOffset = page.has_more ? page.next_offset : 0;
+              activeMessage = `Streaming ${machineId} sequentially (rows ${(page.offset + 1).toLocaleString()}–${page.next_offset.toLocaleString()} of ${page.total_rows.toLocaleString()}). Click Stop replay to pause.`;
+            } catch (err) {
+              if (err instanceof ApiError && err.status === 404 && sentCount === 0) {
+                useDatasetStream = false;
+                if (fallbackRows.length < machine.seq_len) {
+                  finished = true;
+                  finishMessage = `Dataset stream unavailable and need at least ${machine.seq_len} saved sensor rows to replay; found ${fallbackRows.length}.`;
+                  break;
+                }
+                continue;
+              }
+              throw err;
+            }
+          } else {
+            const slice = fallbackRows.slice(fallbackCursor, fallbackCursor + chunkSize);
+            if (slice.length === 0) {
+              finished = true;
+              break;
+            }
+            batchValues = slice.map((row) => row.values);
+            const nextCursor = fallbackCursor + slice.length;
+            reachedEnd = nextCursor >= fallbackRows.length;
+            activeMessage = `Streaming ${fallbackRows.length} stored rows sequentially (${nextCursor}/${fallbackRows.length}; no loop). Click Stop replay to end.`;
+          }
+
+          const batchStart = Math.max(Date.now(), prevLastTs + rowStepMs);
+          prevLastTs = batchStart + (batchValues.length - 1) * rowStepMs;
           const response = await api.predict({
             machine_id: machineId,
             model_type: modelType,
-            readings: batch.map((row) => row.values),
-            timestamps: batch.map((_, i) => new Date(batchStart + i * rowStepMs).toISOString()),
+            readings: batchValues,
+            timestamps: batchValues.map((_, i) => new Date(batchStart + i * rowStepMs).toISOString()),
             reset: sentCount === 0,
             persist: true,
           });
           if (!replaying.current || replayRunId.current !== runId) break;
-          cursor = (cursor + batch.length) % sample.length;
-          sentCount += batch.length;
-          alertCount += response.n_anomalies;
-          if (retries > 0) {
-            retries = 0;
-            setReplay({ active: true, sent: sentCount, alerts: alertCount, message: activeMessage });
+          if (nextDatasetOffset !== null) {
+            offset = nextDatasetOffset;
+            writeStreamOffset(machineId, nextDatasetOffset);
           } else {
-            setReplay((current) => ({ ...current, sent: sentCount, alerts: alertCount }));
+            fallbackCursor += batchValues.length;
           }
+          sentCount += batchValues.length;
+          alertCount += response.n_anomalies;
+          retries = 0;
+          setReplay({ active: true, sent: sentCount, alerts: alertCount, message: activeMessage });
           if (sentCount % (chunkSize * 4) === 0) void machines.refetch();
+          if (reachedEnd) {
+            finished = true;
+            break;
+          }
           await sleepInterruptible(tickMs);
         } catch (err) {
           if (!replaying.current || replayRunId.current !== runId) break;
           const fatal = err instanceof ApiError && err.status !== null && err.status >= 400 && err.status < 500 && err.status !== 429;
           if (fatal || retries >= maxRetries) throw err;
           retries += 1;
-          setReplay((current) => ({ ...current, message: `Connection hiccup — retrying replay (${retries}/${maxRetries})…` }));
+          setReplay((current) => ({ ...current, message: `Connection hiccup — retrying stream (${retries}/${maxRetries})…` }));
           await sleepInterruptible(1000 * retries);
         }
       }
       if (replayRunId.current === runId) {
-        setReplay((current) => ({ ...current, active: false, message: `Replay stopped · ${sentCount} rows sent · ${alertCount} anomalies flagged.` }));
+        const defaultEndMessage = finished
+          ? `${useDatasetStream ? "Dataset stream complete" : "Saved-data stream complete"} · ${sentCount.toLocaleString()} rows sent · ${alertCount} anomalies flagged.${useDatasetStream ? " Next run starts from row 1." : ""}`
+          : `Stream paused · ${sentCount.toLocaleString()} rows sent · ${alertCount} anomalies flagged.`;
+        setReplay((current) => ({ ...current, active: false, message: finishMessage ?? defaultEndMessage }));
       }
     } catch (e) {
       if (replayRunId.current === runId) {
         const msg = e instanceof Error ? e.message : "Replay failed.";
         toast.error(msg);
-        setReplay((current) => ({ ...current, active: false, message: `Replay stopped on error: ${msg}` }));
+        setReplay((current) => ({ ...current, active: false, message: `Stream stopped on error: ${msg}` }));
       }
     } finally {
       if (replayRunId.current === runId) {
@@ -217,7 +281,7 @@ function LiveMonitor() {
         {catalog.data && <MachineSelect machines={catalog.data} value={machineId} onChange={setMachineId} />}
         {machine && <ModelSelect models={machine.available_models} value={modelType} onChange={(value: ModelType) => setModelType(value)} />}
         <ModelInfo machine={machine} />
-        <Button variant="outline" className="h-11" disabled={replay.active || USE_MOCK || !allRows.some((row) => Array.isArray(row.values))} onClick={startReplay}>
+        <Button variant="outline" className="h-11" disabled={replay.active || USE_MOCK || !machine} onClick={startReplay}>
           {replay.active ? <LoaderCircle className="animate-spin" /> : <Play />}
           {replay.active ? `${replay.sent} rows` : "Replay saved data"}
         </Button>

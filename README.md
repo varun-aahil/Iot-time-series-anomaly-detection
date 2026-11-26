@@ -43,7 +43,7 @@ Open the local URL Vite prints (`http://localhost:8080` by default) and sign in 
 
 ### Send demo readings
 
-The dashboard displays data stored by the API. On Live, **Replay saved data** continuously streams stored sensor rows back through `POST /api/predict` on a loop (around a previously flagged point if available) until **Stop replay** is clicked. Replays are saved as new rows. To seed an empty database, run `backend/scripts/replay_smd.py` after starting the API. It downloads the selected SMD test file, so the first run needs network access; use `--data-file` for a local copy.
+The dashboard displays data stored by the API. On Live, **Replay saved data** streams sequential chunks from the machine's SMD test file via `GET /api/stream-source` into `POST /api/predict`, remembers the current offset per machine in browser storage so pausing and resuming continues with new readings without looping (wrapping back to row 1 only after reaching the end of the file), and falls back to one non-looping forward pass over stored rows when no SMD test file is present on disk. Replays are saved as new rows. To seed an empty database, run `backend/scripts/replay_smd.py` after starting the API. It downloads the selected SMD test file, so the first run needs network access; use `--data-file` for a local copy.
 
 The replay script assigns one second of simulated time per row by default, so a fast replay does not stretch a few minutes of wall time across multiple hours on the chart. Pass `--sample-interval 60` to represent the SMD minute cadence. To backfill any unscored rows already in SQLite, run `python scripts/rescore_history.py` from `backend/`.
 
@@ -57,7 +57,7 @@ An OmniAnomaly-style sequential VAE with planar flows and a likelihood scorer is
 
 ## Configuration & tests
 
-- **Backend env (`backend/.env`)**: `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ARTIFACT_DIR`, `DB_PATH`, `THRESHOLD_MODE` (`auto`, `dynamic`, `static`, `either`, `both`), `CORS_ORIGINS`, `CORS_ORIGIN_REGEX`.
+- **Backend env (`backend/.env`)**: `SECRET_KEY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ARTIFACT_DIR`, `SMD_DIR`, `DB_PATH`, `THRESHOLD_MODE` (`auto`, `dynamic`, `static`, `either`, `both`), `CORS_ORIGINS`, `CORS_ORIGIN_REGEX`.
 - **Frontend env (`frontend/.env`)**: `VITE_API_BASE_URL`, `VITE_USE_MOCK`.
 - **Tests**: run `pytest tests` from `backend/` and `npm test` from `frontend/`.
 

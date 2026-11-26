@@ -122,3 +122,53 @@ def test_small_chunk_replay_scores_after_warmup(client, auth):
     h = client.get("/api/history", headers=auth, params={"machine_id": "test-machine", "limit": 100}).json()
     assert h["count"] == len(x)
     assert all(row["score"] is not None for row in h["readings"][19:])
+
+
+def test_stream_source_paginates_sequentially(client, auth, tmp_path):
+    smd_dir = tmp_path / "smd"
+    (smd_dir / "test").mkdir(parents=True)
+    lines = [f"{i}.0,{i + 0.1:.1f},{i + 0.2:.1f},{i + 0.3:.1f}" for i in range(7)]
+    (smd_dir / "test" / "test-machine.txt").write_text("\n".join(lines), encoding="utf-8")
+    client.app.state.settings.smd_dir = smd_dir
+
+    r1 = client.get("/api/stream-source", headers=auth, params={"machine_id": "test-machine", "offset": 0, "limit": 3})
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["total_rows"] == 7
+    assert d1["offset"] == 0
+    assert d1["next_offset"] == 3
+    assert d1["has_more"] is True
+    assert [row[0] for row in d1["readings"]] == [0.0, 1.0, 2.0]
+
+    r2 = client.get("/api/stream-source", headers=auth, params={"machine_id": "test-machine", "offset": 3, "limit": 3})
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["next_offset"] == 6
+    assert d2["has_more"] is True
+    assert [row[0] for row in d2["readings"]] == [3.0, 4.0, 5.0]
+
+    r3 = client.get("/api/stream-source", headers=auth, params={"machine_id": "test-machine", "offset": 6, "limit": 3})
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3["next_offset"] == 7
+    assert d3["has_more"] is False
+    assert [row[0] for row in d3["readings"]] == [6.0]
+
+    r4 = client.get("/api/stream-source", headers=auth, params={"machine_id": "test-machine", "offset": 7, "limit": 3})
+    assert r4.status_code == 200
+    d4 = r4.json()
+    assert d4["next_offset"] == 7
+    assert d4["has_more"] is False
+    assert d4["readings"] == []
+
+
+def test_stream_source_missing_and_invalid_machine(client, auth, tmp_path):
+    smd_dir = tmp_path / "empty-smd"
+    (smd_dir / "test").mkdir(parents=True)
+    (smd_dir / "secret.txt").write_text("0.0,0.0,0.0,0.0\n", encoding="utf-8")
+    client.app.state.settings.smd_dir = smd_dir
+
+    assert client.get("/api/stream-source", headers=auth, params={"machine_id": "test-machine"}).status_code == 404
+    assert client.get("/api/stream-source", headers=auth, params={"machine_id": "unknown-machine"}).status_code == 404
+    assert client.get("/api/stream-source", headers=auth, params={"machine_id": "../secret"}).status_code == 404
+    assert client.get("/api/stream-source", params={"machine_id": "test-machine"}).status_code == 401

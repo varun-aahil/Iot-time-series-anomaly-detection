@@ -10,6 +10,7 @@ import {
   type PredictRequest,
   type PredictResponse,
   type SensorContribution,
+  type StreamSourceResponse,
   type TokenResponse,
 } from "./types";
 
@@ -195,6 +196,9 @@ export const mockApi = {
       last_id: readings.length ? readings[readings.length - 1]!.id : (p.after_id ?? null),
       readings, incidents,
     });
+  },
+  async streamSource(_machineId: string, _offset = 0, _limit = 10): Promise<StreamSourceResponse> {
+    throw new ApiError("Streaming dataset source is disabled in mock mode", 501);
   },
   async predict(_body: PredictRequest): Promise<PredictResponse> {
     throw new ApiError("Prediction is disabled in mock mode", 501);
